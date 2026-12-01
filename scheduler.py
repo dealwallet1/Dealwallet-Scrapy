@@ -60,8 +60,7 @@ SCRAPYD_SPIDERS = [
 #  "vijay_sales",
 # "fabindia",
  # "fabindia_price_tracking",
-  "flipkart_price",
-      # "croma_price_tracking",
+ # "croma_price_tracking",
 
 #    "soul_flower", 
 #     "wiselife", 
@@ -86,11 +85,9 @@ SCRAPYD_SPIDERS = [
 #     "tira_beauty_price_tracking",
 #     "zop_price_tracking",
 #     "woodland_price_tracker",
-     "snapdeal_price_tracker",
 #     "vijay_sales_price_tracking",
 #     "myntra_price_tracking",
 #     "zigly_price_tracking",
-    "homecentre_price_tracking",
 #     "miniklub",
 #     "kindlife",
 #     "fabartcraft",
@@ -101,7 +98,11 @@ SCRAPYD_SPIDERS = [
 #     "savana",
 #     "home_essentials",
 #     "archies",
-#     "ugreen"
+#     "ugreen",
+
+ "flipkart_price",
+  "homecentre_price_tracking",
+ "snapdeal_price_tracker",
     
     
  
