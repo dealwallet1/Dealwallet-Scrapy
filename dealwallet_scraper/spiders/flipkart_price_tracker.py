@@ -7,7 +7,9 @@ import psycopg2
 
 from concurrent.futures import ProcessPoolExecutor
 
-from datetime import datetime
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+import math
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
@@ -36,6 +38,8 @@ PRODUCT_LIMIT = 10
 
 # Number of retries for failed/blocked pages
 MAX_RETRIES = 3
+RATE_LIMIT_DELAY = 120
+REQUEST_DELAY_SECONDS = 10
 
 # Page timeout
 PAGE_TIMEOUT = 45000
@@ -907,13 +911,31 @@ async def scrape_product(context, product, index, total):
             status_code = response.status if response else None
             print(f"Attempt {attempt}/{MAX_RETRIES} HTTP Status: {status_code}")
 
+            if status_code == 429:
+                retry_after = response.headers.get("retry-after")
+                delay = RATE_LIMIT_DELAY
+                if retry_after:
+                    try:
+                        delay = max(delay, int(retry_after))
+                    except (ValueError, TypeError):
+                        try:
+                            retry_date = parsedate_to_datetime(retry_after)
+                            if retry_date.tzinfo is None:
+                                retry_date = retry_date.replace(tzinfo=timezone.utc)
+                            delay = max(delay, math.ceil((retry_date - datetime.now(timezone.utc)).total_seconds()))
+                        except (ValueError, TypeError, OverflowError):
+                            pass
+                # Stop this batch rather than repeatedly requesting a limited site.
+                result = tracking_result(product, scrape_url, original_url,
+                                         None, None, None, None, "rate_limited", 429)
+                result["retry_after"] = retry_after
+                result["cooldown_seconds"] = delay
+                result["error"] = f"HTTP 429; stop batch; minimum cooldown {delay}s"
+                return result
+
             if status_code == 403:
-                print("403 received from Flipkart.")
-                if attempt < MAX_RETRIES:
-                    await page.close(); page = None
-                    await asyncio.sleep(2 * attempt)
-                    continue
-                return tracking_result(product, scrape_url, original_url, None, None, None, None, "403", 403)
+                return tracking_result(product, scrape_url, original_url,
+                                       None, None, None, None, "403", 403)
 
             if status_code and status_code != 200:
                 print(f"Non-200 response: {status_code}")
@@ -1120,7 +1142,8 @@ async def worker(
     context,
     queue,
     results,
-    total
+    total,
+    stop_event
 ):
 
     while True:
@@ -1136,6 +1159,13 @@ async def worker(
         index, product = item
 
         try:
+            if stop_event.is_set():
+                deferred = tracking_result(product, product.get("scrape_url"),
+                                           product.get("product_link"), None, None,
+                                           None, None, "deferred", None)
+                deferred["error"] = "Not requested: batch stopped after access restriction"
+                results.append(deferred)
+                continue
 
             result = await scrape_product(
                 context=context,
@@ -1144,9 +1174,11 @@ async def worker(
                 total=total
             )
 
-            results.append(
-                result
-            )
+            results.append(result)
+            if result.get("http_status") in (429, 403):
+                stop_event.set()
+            else:
+                await asyncio.sleep(REQUEST_DELAY_SECONDS)
 
         except Exception as error:
 
@@ -1296,6 +1328,7 @@ async def run_scraper(products):
         # ====================================================
 
         workers = []
+        stop_event = asyncio.Event()
 
         worker_count = min(
             CONCURRENT_REQUESTS,
@@ -1312,7 +1345,8 @@ async def run_scraper(products):
                     context=context,
                     queue=queue,
                     results=results,
-                    total=total
+                    total=total,
+                    stop_event=stop_event
                 )
             )
 
@@ -1706,6 +1740,8 @@ class FlipkartPriceSpider(Spider):
         pipeline_count = 0
         skipped_count = 0
         blocked_count = 0
+        rate_limited_count = 0
+        deferred_count = 0
         price_missing_count = 0
         failed_count = 0
 
@@ -1724,6 +1760,11 @@ class FlipkartPriceSpider(Spider):
                 skipped_count += 1
                 if http_status == 403 or status == "403":
                     blocked_count += 1
+                elif http_status == 429:
+                    rate_limited_count += 1
+                    self.logger.warning("HTTP 429 | Retry-After=%s | Minimum cooldown=%s seconds; batch stopped", product.get("retry_after"), product.get("cooldown_seconds"))
+                elif status == "deferred":
+                    deferred_count += 1
                 elif status == "price_missing" or (status == "success" and price is None):
                     price_missing_count += 1
                 else:
@@ -1742,10 +1783,13 @@ class FlipkartPriceSpider(Spider):
 
         self.logger.info("=" * 80)
         self.logger.info("SCRAPING SUMMARY")
-        self.logger.info("Total processed : %s", len(results))
+        self.logger.info("Total results   : %s", len(results))
+        self.logger.info("Products attempted: %s", len(results) - deferred_count)
         self.logger.info("Successful      : %s", pipeline_count)
         self.logger.info("Skipped         : %s", skipped_count)
         self.logger.info("HTTP 403 blocked: %s", blocked_count)
+        self.logger.info("HTTP 429 limited: %s", rate_limited_count)
+        self.logger.info("Deferred        : %s", deferred_count)
         self.logger.info("Price missing   : %s", price_missing_count)
         self.logger.info("Other failures  : %s", failed_count)
         self.logger.info("=" * 80)
