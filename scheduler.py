@@ -59,8 +59,8 @@ SCRAPYD_SPIDERS = [
 # "zop_store",
 #  "vijay_sales",
 # "fabindia",
- "fabindia_price_tracking",
-    # "flipkart_price",
+ # "fabindia_price_tracking",
+  "flipkart_price",
       # "croma_price_tracking",
 
 #    "soul_flower", 
