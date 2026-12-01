@@ -897,7 +897,10 @@ async def scrape_product(context, product, index, total):
     print("=" * 80)
 
     page = None
+    last_error = None
+    status_code = None
     for attempt in range(1, MAX_RETRIES + 1):
+        status_code = None
         try:
             page = await context.new_page()
             response = await page.goto(scrape_url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT)
@@ -1030,7 +1033,8 @@ async def scrape_product(context, product, index, total):
 
             result = tracking_result(
                 product, scrape_url, original_url, price,
-                original_price, discount, rating, "success", status_code
+                original_price, discount, rating,
+                "success" if price is not None else "price_missing", status_code
             )
             result["price_changed"] = price_changed
             result["original_price_changed"] = original_price_changed
@@ -1060,9 +1064,11 @@ async def scrape_product(context, product, index, total):
             return result
 
         except PlaywrightTimeoutError as error:
-            print(f"Timeout on attempt {attempt}/{MAX_RETRIES}: {error}")
+            last_error = f"Playwright timeout: {error}"
+            print(last_error, flush=True)
         except Exception as error:
-            print(f"Error on attempt {attempt}/{MAX_RETRIES}: {error}")
+            last_error = f"{type(error).__name__}: {error}"
+            print(last_error, flush=True)
         finally:
             if page:
                 try:
@@ -1074,7 +1080,9 @@ async def scrape_product(context, product, index, total):
         if attempt < MAX_RETRIES:
             await asyncio.sleep(2 * attempt)
 
-    return tracking_result(product, scrape_url, original_url, None, None, None, None, "failed", None)
+    failed_result = tracking_result(product, scrape_url, original_url, None, None, None, None, "failed", status_code)
+    failed_result["error"] = last_error
+    return failed_result
 
 
 def tracking_result(product, scrape_url, original_url, price, original_price, discount, ratings, status, http_status):
@@ -1395,6 +1403,8 @@ async def run_scraper(products):
         if item.get("status") == "failed"
     )
 
+    price_missing_count = sum(1 for item in results if item.get("status") == "price_missing")
+
     non_200_count = sum(
         1
         for item in results
@@ -1424,6 +1434,8 @@ async def run_scraper(products):
         f"Failed         : "
         f"{failed_count}"
     )
+
+    print(f"Price missing  : {price_missing_count}")
 
     print(
         f"Other non-200  : "
@@ -1693,20 +1705,50 @@ class FlipkartPriceSpider(Spider):
 
         pipeline_count = 0
         skipped_count = 0
+        blocked_count = 0
+        price_missing_count = 0
+        failed_count = 0
 
         for product in results:
-            # Do not send failed/blocked products to the database.
-            # A valid current price is required by price_history.py.
-            if (
-                not isinstance(product, dict)
-                or product.get("status") != "success"
-                or product.get("price") is None
-            ):
+            if not isinstance(product, dict):
                 skipped_count += 1
+                failed_count += 1
+                self.logger.warning("Invalid product result")
+                continue
+
+            status = product.get("status")
+            http_status = product.get("http_status")
+            price = product.get("price")
+
+            if status != "success" or price is None:
+                skipped_count += 1
+                if http_status == 403 or status == "403":
+                    blocked_count += 1
+                elif status == "price_missing" or (status == "success" and price is None):
+                    price_missing_count += 1
+                else:
+                    failed_count += 1
+
+                self.logger.warning(
+                    "PRODUCT SKIPPED | ID=%s | Name=%s | Status=%s | HTTP=%s | Price=%s | Error=%s | URL=%s",
+                    product.get("product_id"), product.get("name"),
+                    status, http_status, price, product.get("error"),
+                    product.get("product_link")
+                )
                 continue
 
             pipeline_count += 1
             yield product
+
+        self.logger.info("=" * 80)
+        self.logger.info("SCRAPING SUMMARY")
+        self.logger.info("Total processed : %s", len(results))
+        self.logger.info("Successful      : %s", pipeline_count)
+        self.logger.info("Skipped         : %s", skipped_count)
+        self.logger.info("HTTP 403 blocked: %s", blocked_count)
+        self.logger.info("Price missing   : %s", price_missing_count)
+        self.logger.info("Other failures  : %s", failed_count)
+        self.logger.info("=" * 80)
 
         self.logger.info(
             "Products sent to pipeline : %s",
