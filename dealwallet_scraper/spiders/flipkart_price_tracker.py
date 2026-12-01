@@ -32,6 +32,8 @@ STORE_NAME = "Flipkart"
 # Browser concurrency
 CONCURRENT_REQUESTS = 1
 
+PRODUCT_LIMIT = 10
+
 # Number of retries for failed/blocked pages
 MAX_RETRIES = 3
 
@@ -297,6 +299,10 @@ def get_flipkart_products():
 
         rows = cursor.fetchall()
 
+        if PRODUCT_LIMIT is not None:
+            rows = rows[:PRODUCT_LIMIT]
+            print(f"PRODUCT LIMIT ENABLED: {PRODUCT_LIMIT}")
+
         products = []
 
         for row in rows:
@@ -410,7 +416,7 @@ def get_flipkart_products():
 
         print("=" * 80)
 
-        if len(products) != total_count:
+        if PRODUCT_LIMIT is None and len(products) != total_count:
 
             print(
                 "\nWARNING:"
