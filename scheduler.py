@@ -78,6 +78,7 @@ SCRAPYD_SPIDERS = [
     "woodland",
     "boat",
     "autofurnish",
+    "crawl deals_price_tracking",
     "bovee_price_tracking",
     "vaaree_price_tracking",
     "vipbags_skybags",
