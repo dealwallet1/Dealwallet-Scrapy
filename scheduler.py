@@ -78,7 +78,8 @@ SCRAPYD_SPIDERS = [
     "woodland",
     "boat",
     "autofurnish",
-    "flipkart_deals_price_tracking,                                                                                "
+    "flipkart_deals_price_tracking",  
+    "myntra_deals_price_tracking",                                                                              "
     "deals_price_tracking",
     "bovee_price_tracking",
     "vaaree_price_tracking",
