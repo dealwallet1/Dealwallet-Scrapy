@@ -22,7 +22,7 @@ spec:
       containers:
         - name: dealwallet-scrapyd
 
-          image: ghcr.io/dealwallet1/dealwallet-scrapy:79eeb4c
+          image: ghcr.io/dealwallet1/dealwallet-scrapy:3cf3644
           imagePullPolicy: Always
 
           ports:
@@ -87,7 +87,7 @@ spec:
       containers:
         - name: dealwallet-scheduler
 
-          image: ghcr.io/dealwallet1/dealwallet-scrapy:79eeb4c
+          image: ghcr.io/dealwallet1/dealwallet-scrapy:3cf3644
           imagePullPolicy: Always
 
           env:
