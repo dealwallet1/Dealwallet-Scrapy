@@ -93,6 +93,8 @@ spec:
           env:
             - name: TZ
               value: Asia/Kolkata
+            - name: SCRAPYD_PROJECT
+              value: "default"
 
           envFrom:
             - secretRef:
